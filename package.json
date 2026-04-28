@@ -1,0 +1,20 @@
+{
+  "name": "flarum-community-digest",
+  "version": "1.0.0",
+  "description": "Daily read-only email digests for Flarum communities.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "dry-run": "DRY_RUN=true node src/index.js",
+    "smoke:db": "node src/dbSmokeTest.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mysql2": "^3.15.3",
+    "resend": "^6.1.3"
+  }
+}
