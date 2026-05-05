@@ -1,12 +1,20 @@
 import {
-  fetchCommunityActivity,
-  generateDigest,
   getConfig,
+} from "./config.js";
+import {
   previousCommunityDayWindow,
-  sendEmail,
+} from "./timeWindow.js";
+import {
+  fetchCommunityActivity,
+} from "./flarumActivity.js";
+import {
+  generateDigest,
+} from "./llmDigest.js";
+import {
   buildEmailHtml,
   buildEmailText,
-} from "./communityDigest.js";
+  sendEmail,
+} from "./emailDigest.js";
 
 async function main() {
   const config = getConfig();

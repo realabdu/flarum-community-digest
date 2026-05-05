@@ -1,7 +1,7 @@
 {
   "name": "flarum-community-digest",
   "version": "1.0.0",
-  "description": "Daily read-only email digests for Flarum communities.",
+  "description": "Daily AI-assisted maintainer email digests for open source Flarum communities.",
   "license": "MIT",
   "type": "module",
   "engines": {

@@ -1,8 +1,17 @@
 # Flarum Community Digest
 
-Daily read-only email digests for Flarum communities.
+Daily AI-assisted email digests for open source communities that use [Flarum](https://flarum.org/).
 
-The job reads the previous community calendar day from a Flarum MySQL database, asks OpenAI for a compact maintainer-oriented summary, and sends the result with Resend.
+This is a small read-only job for maintainers who want a daily summary of what happened in their forum without manually scanning every new discussion and comment. It reads the previous community calendar day from a Flarum MySQL database, asks OpenAI for a compact maintainer-oriented summary, and sends the result with Resend.
+
+It is designed to be forked or deployed by individual communities. It does not require a Flarum extension, does not write to your forum, and does not include hosted infrastructure.
+
+## Who This Is For
+
+- Open source project maintainers running a Flarum forum.
+- Community teams that want a daily private maintainer digest.
+- Forums where maintainers need to spot active discussions, open questions, and notable contributors.
+- Self-hosted deployments where database access, email delivery, and scheduler configuration live in the community's own infrastructure.
 
 ## Features
 
@@ -12,6 +21,17 @@ The job reads the previous community calendar day from a Flarum MySQL database, 
 - Clickable discussion references.
 - Plain-text and HTML email bodies.
 - Dry-run and DB smoke-test modes.
+
+## How It Works
+
+1. A scheduler in your infrastructure runs `npm start` once per day after local midnight.
+2. The job reads public, approved, non-hidden Flarum activity for the previous community calendar day.
+3. The activity is reduced to a compact JSON payload before it is sent to OpenAI.
+4. OpenAI returns a structured digest with grounded discussion IDs and links.
+5. The app validates model references against known Flarum discussion IDs and URLs.
+6. Resend sends the HTML and plain-text email to your configured maintainers.
+
+The intended output is a maintainer briefing, not a public newsletter. It helps maintainers decide what to read, answer, or follow up on.
 
 ## Requirements
 
@@ -44,7 +64,8 @@ Required environment variables:
 Optional environment variables:
 
 - `DB_PORT`, default `3306`
-- `OPENAI_MODEL`, default `gpt-5-mini`
+- `OPENAI_MODEL`, default `gpt-5.4-mini`
+- `OPENAI_TIMEOUT_MS`, default `30000`
 - `COMMUNITY_NAME`, default `Community`
 - `COMMUNITY_TIME_ZONE`, default `UTC`
 - `LOGO_URL`, optional email header logo
@@ -89,11 +110,18 @@ Send the digest:
 npm start
 ```
 
-## Deployment
+## Deployment Model
 
-This repository intentionally does not include a production scheduler or GitHub Actions workflow. Keep deployment automation in your private infrastructure repo, and provide configuration through environment variables or your secret manager.
+This repository intentionally does not include a production scheduler, hosted service, Docker image, or GitHub Actions workflow. Public open source communities have different infrastructure and secret-management needs, so deployment automation should live in your own infrastructure repo or hosting platform.
 
 Run `npm start` once per day after the community's local midnight. The app will read the previous calendar day according to `COMMUNITY_TIME_ZONE`.
+
+Common deployment options:
+
+- Cron on a VM or application server.
+- A private scheduled GitHub Actions workflow.
+- A scheduled job on your hosting platform.
+- A container image built and run by your own infrastructure.
 
 ## Database Safety
 
@@ -101,9 +129,24 @@ Create a database user with read-only permissions. The app does not write to Fla
 
 The queries are capped and filter out hidden, private, and unapproved posts/discussions.
 
+Only the reduced activity payload is sent to OpenAI. The app does not include emails, IPs, or raw user account data in the model input.
+
+## Code Structure
+
+- `src/index.js` orchestrates one digest run.
+- `src/config.js` owns environment parsing and defaults.
+- `src/timeWindow.js` calculates the previous community calendar day.
+- `src/flarumActivity.js` reads and normalizes Flarum activity.
+- `src/llmDigest.js` calls OpenAI, shapes model input, and validates model output.
+- `src/emailDigest.js` renders and sends email.
+- `src/communityDigest.js` re-exports the public functions for compatibility with existing tests and callers.
+
 ## Limitations
 
 - The SQL assumes a Flarum-compatible schema.
+- The job reads from the database directly instead of using the Flarum API.
+- The email is intended for maintainers, not public posting.
+- The default digest prompt is bilingual Arabic/English; fork or adjust the prompt/layout for other communities.
 - The digest quality depends on the activity data passed to the model.
 - Resend sandbox senders can only send to the account owner; verify a domain before sending to real maintainers.
 

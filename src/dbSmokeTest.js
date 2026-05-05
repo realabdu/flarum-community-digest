@@ -1,29 +1,16 @@
 import {
-  fetchCommunityActivity,
+  getSmokeTestConfig,
+} from "./config.js";
+import {
   previousCommunityDayWindow,
-} from "./communityDigest.js";
-
-function required(value, name) {
-  if (!value) throw new Error(`Missing required env var: ${name}`);
-  return value;
-}
+} from "./timeWindow.js";
+import {
+  fetchCommunityActivity,
+} from "./flarumActivity.js";
 
 async function main() {
-  const config = {
-    db: {
-      host: required(process.env.DB_HOST, "DB_HOST"),
-      database: required(process.env.DB_NAME, "DB_NAME"),
-      user: required(process.env.DB_USER, "DB_USER"),
-      password: required(process.env.DB_PASSWORD, "DB_PASSWORD"),
-      port: Number(process.env.DB_PORT || 3306),
-    },
-    forumBaseUrl: required(process.env.FORUM_BASE_URL, "FORUM_BASE_URL").replace(/\/+$/, ""),
-    communityName: process.env.COMMUNITY_NAME || "Community",
-    logoUrl: process.env.LOGO_URL || "",
-    maxPosts: Math.min(Number.parseInt(process.env.MAX_POSTS_PER_RUN || "10", 10), 25),
-  };
-
-  const window = previousCommunityDayWindow(new Date(), process.env.COMMUNITY_TIME_ZONE || "UTC");
+  const config = getSmokeTestConfig();
+  const window = previousCommunityDayWindow(new Date(), config.communityTimeZone);
   const activity = await fetchCommunityActivity(config, window);
 
   console.log(JSON.stringify({

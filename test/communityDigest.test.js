@@ -8,7 +8,9 @@ import {
   buildModelActivity,
   cleanPostContent,
   commentSql,
+  generateDigest,
   getConfig,
+  getSmokeTestConfig,
   previousCommunityDayWindow,
   validateDigestForActivity,
 } from "../src/communityDigest.js";
@@ -53,9 +55,38 @@ test("config clamps max posts and requires secrets", () => {
   }));
 
   assert.equal(config.maxPosts, 1000);
-  assert.equal(config.openaiModel, "gpt-5-mini");
+  assert.equal(config.openaiModel, "gpt-5.4-mini");
+  assert.equal(config.openaiTimeoutMs, 30000);
   assert.deepEqual(config.emailTo, ["admin@example.com"]);
   assert.equal(config.emailFrom, "Community Digest <digest@example.com>");
+});
+
+test("config allows overriding OpenAI model and timeout", () => {
+  const config = getConfig(baseEnv({
+    OPENAI_MODEL: "gpt-5.4-nano",
+    OPENAI_TIMEOUT_MS: "15000",
+  }));
+
+  assert.equal(config.openaiModel, "gpt-5.4-nano");
+  assert.equal(config.openaiTimeoutMs, 15000);
+});
+
+test("smoke test config reuses shared env parsing without OpenAI or email requirements", () => {
+  const config = getSmokeTestConfig({
+    DB_HOST: "db.example",
+    DB_NAME: "flarum",
+    DB_USER: "readonly",
+    DB_PASSWORD: "secret",
+    DB_PORT: "3307",
+    FORUM_BASE_URL: "https://forum.example.com/",
+    COMMUNITY_TIME_ZONE: "Asia/Riyadh",
+    MAX_POSTS_PER_RUN: "500",
+  });
+
+  assert.equal(config.db.port, 3307);
+  assert.equal(config.forumBaseUrl, "https://forum.example.com");
+  assert.equal(config.communityTimeZone, "Asia/Riyadh");
+  assert.equal(config.maxPosts, 25);
 });
 
 test("config parses comma-separated email recipients", () => {
@@ -317,4 +348,118 @@ test("model activity groups comments by discussion before sending to OpenAI", ()
   assert.equal(modelActivity.discussions[0].id, 20);
   assert.equal(modelActivity.discussions[0].comments.length, 2);
   assert.equal(modelActivity.discussions[0].url, "https://forum.example.com/d/20-update");
+});
+
+test("model activity caps discussions and comments before sending to OpenAI", () => {
+  const comments = Array.from({ length: 120 }, (_, index) => ({
+    post_id: index + 1,
+    discussion_id: index + 1,
+    post_number: 1,
+    created_at: new Date("2026-04-25T10:00:00Z"),
+    username: `user${index}`,
+    nickname: null,
+    discussion_title: `Discussion ${index}`,
+    discussion_slug: `discussion-${index}`,
+    content_preview: "<p>New release</p>",
+  }));
+
+  comments.push(...Array.from({ length: 12 }, (_, index) => ({
+    post_id: 1000 + index,
+    discussion_id: 1,
+    post_number: index + 2,
+    created_at: new Date("2026-04-25T11:00:00Z"),
+    username: `user-extra-${index}`,
+    nickname: null,
+    discussion_title: "Discussion 1",
+    discussion_slug: "discussion-1",
+    content_preview: "<p>Follow up</p>",
+  })));
+
+  const activity = buildActivity(
+    { label: "2026-04-25", startUtc: "2026-04-24 21:00:00", endUtc: "2026-04-25 21:00:00" },
+    comments,
+    false,
+    [],
+    [],
+    new Map(),
+    "https://forum.example.com",
+  );
+
+  const modelActivity = buildModelActivity(activity);
+  const discussionOne = modelActivity.discussions.find((discussion) => discussion.id === 1);
+
+  assert.equal(modelActivity.discussions.length, 100);
+  assert.equal(discussionOne.comments.length, 8);
+});
+
+test("generateDigest returns metric fallback when OpenAI output is invalid JSON", async () => {
+  const activity = buildActivity(
+    { label: "2026-04-25", startUtc: "2026-04-24 21:00:00", endUtc: "2026-04-25 21:00:00" },
+    [{
+      post_id: 10,
+      discussion_id: 20,
+      post_number: 3,
+      created_at: new Date("2026-04-25T10:00:00Z"),
+      username: "alice",
+      nickname: null,
+      discussion_title: "Update",
+      discussion_slug: "update",
+      content_preview: "<p>New release</p>",
+    }],
+    false,
+    [],
+    [],
+    new Map(),
+    "https://forum.example.com",
+  );
+
+  const digest = await generateDigest({
+    openaiApiKey: "sk-test",
+    openaiModel: "gpt-5.4-mini",
+    openaiTimeoutMs: 1000,
+  }, activity, {
+    fetch: async () => ({
+      ok: true,
+      json: async () => ({ output_text: "not json" }),
+    }),
+  });
+
+  assert.match(digest.overview, /could not be parsed/);
+  assert.deepEqual(digest.importantDiscussions, []);
+});
+
+test("generateDigest aborts slow OpenAI requests", async () => {
+  const activity = buildActivity(
+    { label: "2026-04-25", startUtc: "2026-04-24 21:00:00", endUtc: "2026-04-25 21:00:00" },
+    [{
+      post_id: 10,
+      discussion_id: 20,
+      post_number: 3,
+      created_at: new Date("2026-04-25T10:00:00Z"),
+      username: "alice",
+      nickname: null,
+      discussion_title: "Update",
+      discussion_slug: "update",
+      content_preview: "<p>New release</p>",
+    }],
+    false,
+    [],
+    [],
+    new Map(),
+    "https://forum.example.com",
+  );
+
+  await assert.rejects(
+    generateDigest({
+      openaiApiKey: "sk-test",
+      openaiModel: "gpt-5.4-mini",
+      openaiTimeoutMs: 1,
+    }, activity, {
+      retryDelayMs: 0,
+      fetch: async (_url, init) => new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => reject(new Error("aborted")));
+      }),
+    }),
+    /aborted/,
+  );
 });
