@@ -56,7 +56,7 @@ test("config clamps max posts and requires secrets", () => {
 
   assert.equal(config.maxPosts, 1000);
   assert.equal(config.openaiModel, "gpt-5.4-mini");
-  assert.equal(config.openaiTimeoutMs, 30000);
+  assert.equal(config.openaiTimeoutMs, 120000);
   assert.deepEqual(config.emailTo, ["admin@example.com"]);
   assert.equal(config.emailFrom, "Community Digest <digest@example.com>");
 });
@@ -392,7 +392,7 @@ test("model activity caps discussions and comments before sending to OpenAI", ()
   assert.equal(discussionOne.comments.length, 8);
 });
 
-test("generateDigest returns metric fallback when OpenAI output is invalid JSON", async () => {
+test("generateDigest returns metric fallback when provider output is invalid JSON", async () => {
   const activity = buildActivity(
     { label: "2026-04-25", startUtc: "2026-04-24 21:00:00", endUtc: "2026-04-25 21:00:00" },
     [{
@@ -413,22 +413,69 @@ test("generateDigest returns metric fallback when OpenAI output is invalid JSON"
     "https://forum.example.com",
   );
 
-  const digest = await generateDigest({
-    openaiApiKey: "sk-test",
-    openaiModel: "gpt-5.4-mini",
-    openaiTimeoutMs: 1000,
-  }, activity, {
-    fetch: async () => ({
-      ok: true,
-      json: async () => ({ output_text: "not json" }),
-    }),
-  });
+  const digest = await generateDigest(
+    { llmBackend: "openai" },
+    activity,
+    {
+      provider: {
+        generate: async () => "not json",
+      },
+    },
+  );
 
   assert.match(digest.overview, /could not be parsed/);
   assert.deepEqual(digest.importantDiscussions, []);
 });
 
-test("generateDigest aborts slow OpenAI requests", async () => {
+test("generateDigest retries on provider failure", async () => {
+  const activity = buildActivity(
+    { label: "2026-04-25", startUtc: "2026-04-24 21:00:00", endUtc: "2026-04-25 21:00:00" },
+    [{
+      post_id: 10,
+      discussion_id: 20,
+      post_number: 3,
+      created_at: new Date("2026-04-25T10:00:00Z"),
+      username: "alice",
+      nickname: null,
+      discussion_title: "Update",
+      discussion_slug: "update",
+      content_preview: "<p>New release</p>",
+    }],
+    false,
+    [],
+    [],
+    new Map(),
+    "https://forum.example.com",
+  );
+
+  let callCount = 0;
+  const provider = {
+    generate: async () => {
+      callCount += 1;
+      if (callCount <= 1) throw new Error("transient error");
+      return JSON.stringify({
+        title: "Digest",
+        overview: "OK",
+        metrics: [],
+        topThemes: [],
+        importantDiscussions: [],
+        openQuestions: [],
+        notableContributors: [],
+      });
+    },
+  };
+
+  const digest = await generateDigest(
+    { llmBackend: "openai" },
+    activity,
+    { provider, retryDelayMs: 0 },
+  );
+
+  assert.equal(callCount, 2);
+  assert.equal(digest.overview, "OK");
+});
+
+test("generateDigest aborts when provider consistently fails", async () => {
   const activity = buildActivity(
     { label: "2026-04-25", startUtc: "2026-04-24 21:00:00", endUtc: "2026-04-25 21:00:00" },
     [{
@@ -450,16 +497,16 @@ test("generateDigest aborts slow OpenAI requests", async () => {
   );
 
   await assert.rejects(
-    generateDigest({
-      openaiApiKey: "sk-test",
-      openaiModel: "gpt-5.4-mini",
-      openaiTimeoutMs: 1,
-    }, activity, {
-      retryDelayMs: 0,
-      fetch: async (_url, init) => new Promise((_resolve, reject) => {
-        init.signal.addEventListener("abort", () => reject(new Error("aborted")));
-      }),
-    }),
-    /aborted/,
+    generateDigest(
+      { llmBackend: "openai" },
+      activity,
+      {
+        provider: {
+          generate: async () => { throw new Error("always fails"); },
+        },
+        retryDelayMs: 0,
+      },
+    ),
+    /always fails/,
   );
 });

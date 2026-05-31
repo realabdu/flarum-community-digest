@@ -1,0 +1,17 @@
+services:
+  digest:
+    build: .
+    restart: "no"
+    # Ollama defaults (override .env for your setup):
+    # environment:
+    #   - OPENAI_BASE_URL=http://host.docker.internal:11434
+    #   - OPENAI_API_ENDPOINT=chat
+    #   - OPENAI_API_PATH=/api/chat
+    #   - OPENAI_MODEL=llama3.2
+    # This job runs once per day. Schedule it with an external cron,
+    # e.g. via cron-utils, k8s CronJob, or a hosted scheduler:
+    #   0 7 * * * docker compose run --rm digest
+    # For interactive/testing, mount only src and test (not node_modules):
+    # volumes:
+    #   - ./src:/app/src
+    #   - ./test:/app/test

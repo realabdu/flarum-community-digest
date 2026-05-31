@@ -2,7 +2,7 @@
 
 Daily AI-assisted email digests for open source communities that use [Flarum](https://flarum.org/).
 
-This is a small read-only job for maintainers who want a daily summary of what happened in their forum without manually scanning every new discussion and comment. It reads the previous community calendar day from a Flarum MySQL database, asks OpenAI for a compact maintainer-oriented summary, and sends the result with Resend.
+This is a small read-only job for maintainers who want a daily summary of what happened in their forum without manually scanning every new discussion and comment. It reads the previous community calendar day from a Flarum MySQL database, asks a configured LLM (OpenAI-compatible or Gemini) for a compact maintainer-oriented summary, and sends the result with Resend.
 
 It is designed to be forked or deployed by individual communities. It does not require a Flarum extension, does not write to your forum, and does not include hosted infrastructure.
 
@@ -26,8 +26,8 @@ It is designed to be forked or deployed by individual communities. It does not r
 
 1. A scheduler in your infrastructure runs `npm start` once per day after local midnight.
 2. The job reads public, approved, non-hidden Flarum activity for the previous community calendar day.
-3. The activity is reduced to a compact JSON payload before it is sent to OpenAI.
-4. OpenAI returns a structured digest with grounded discussion IDs and links.
+3. The activity is reduced to a compact JSON payload before it is sent to the configured LLM.
+4. The LLM returns a structured digest with grounded discussion IDs and links.
 5. The app validates model references against known Flarum discussion IDs and URLs.
 6. Resend sends the HTML and plain-text email to your configured maintainers.
 
@@ -38,7 +38,7 @@ The intended output is a maintainer briefing, not a public newsletter. It helps 
 - Node.js 20+
 - A Flarum MySQL database
 - A read-only database user
-- OpenAI API key
+- OpenAI API key **or** Gemini API key (see `LLM_BACKEND`)
 - Resend API key and a verified sender/domain for real recipients
 
 ## Configuration
@@ -55,17 +55,26 @@ Required environment variables:
 - `DB_NAME`
 - `DB_USER`
 - `DB_PASSWORD`
-- `OPENAI_API_KEY`
 - `RESEND_API_KEY`
 - `EMAIL_TO`
 - `EMAIL_FROM`
 - `FORUM_BASE_URL`
 
+Depending on `LLM_BACKEND`:
+
+- `OPENAI_API_KEY` (required when `LLM_BACKEND=openai`, the default)
+- `GEMINI_API_KEY` (required when `LLM_BACKEND=gemini`)
+
 Optional environment variables:
 
+- `LLM_BACKEND`, LLM provider backend: `openai` (default) or `gemini`
 - `DB_PORT`, default `3306`
 - `OPENAI_MODEL`, default `gpt-5.4-mini`
-- `OPENAI_TIMEOUT_MS`, default `30000`
+- `OPENAI_TIMEOUT_MS`, default `120000`
+- `OPENAI_BASE_URL`, base URL for the LLM API (default: `https://api.openai.com`)
+- `OPENAI_API_ENDPOINT`, API endpoint to use: `responses` (OpenAI default) or `chat` (Chat Completions, used by Ollama/vLLM/LM Studio etc.), default `responses`
+- `OPENAI_API_PATH`, custom API path (e.g. `/api/v1/chat/completions` for Ollama)
+- `GEMINI_MODEL`, default `gemini-2.5-flash`
 - `COMMUNITY_NAME`, default `Community`
 - `COMMUNITY_TIME_ZONE`, default `UTC`
 - `LOGO_URL`, optional email header logo
@@ -129,17 +138,26 @@ Create a database user with read-only permissions. The app does not write to Fla
 
 The queries are capped and filter out hidden, private, and unapproved posts/discussions.
 
-Only the reduced activity payload is sent to OpenAI. The app does not include emails, IPs, or raw user account data in the model input.
+Only the reduced activity payload is sent to the LLM. The app does not include emails, IPs, or raw user account data in the model input.
 
 ## Code Structure
 
 - `src/index.js` orchestrates one digest run.
 - `src/config.js` owns environment parsing and defaults.
 - `src/timeWindow.js` calculates the previous community calendar day.
-- `src/flarumActivity.js` reads and normalizes Flarum activity.
-- `src/llmDigest.js` calls OpenAI, shapes model input, and validates model output.
-- `src/emailDigest.js` renders and sends email.
-- `src/communityDigest.js` re-exports the public functions for compatibility with existing tests and callers.
+- `src/flarumActivity.js` reads and normalizes Flarum activity from MySQL.
+- `src/llmDigest.js` thin orchestrator: transforms activity, calls the provider, retries, and validates output.
+- `src/llm/` LLM provider abstraction:
+  - `index.js` factory — selects provider based on `LLM_BACKEND`.
+  - `aiProvider.js` OpenAI-compatible backend (supports Ollama, vLLM, LM Studio, OpenAI, etc.).
+  - `geminiProvider.js` Google Gemini backend.
+- `src/prompts.js` system and user prompt templates.
+- `src/schema.js` JSON schema defining the expected digest structure.
+- `src/transform.js` groups comments into discussions for the model input.
+- `src/validate.js` sanitizes model output: strips unknown IDs, enforces URL grounding, caps lengths.
+- `src/fallback.js` graceful degradation when no activity or parsing fails.
+- `src/emailDigest.js` renders HTML and plain-text email bodies, sends via Resend.
+- `src/communityDigest.js` barrel re-export for tests and callers.
 
 ## Limitations
 
