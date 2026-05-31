@@ -1,14 +1,23 @@
 export const DEFAULT_OPENAI_MODEL = "gpt-5.4-mini";
-export const DEFAULT_OPENAI_TIMEOUT_MS = 30000;
+export const DEFAULT_OPENAI_TIMEOUT_MS = 120000;
+export const DEFAULT_OPENAI_API_ENDPOINT = "responses";
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
 export function getConfig(env = process.env) {
   const dryRun = parseBoolean(env.DRY_RUN);
+  const llmBackend = (env.LLM_BACKEND || "openai").toLowerCase();
 
   return {
     db: readDbConfig(env),
-    openaiApiKey: required(env.OPENAI_API_KEY, "OPENAI_API_KEY"),
+    llmBackend,
+    openaiApiKey: llmBackend === "gemini" ? env.OPENAI_API_KEY || "" : required(env.OPENAI_API_KEY, "OPENAI_API_KEY"),
     openaiModel: env.OPENAI_MODEL || DEFAULT_OPENAI_MODEL,
     openaiTimeoutMs: clampInteger(env.OPENAI_TIMEOUT_MS, 1000, 300000, DEFAULT_OPENAI_TIMEOUT_MS),
+    openaiApiEndpoint: env.OPENAI_API_ENDPOINT || DEFAULT_OPENAI_API_ENDPOINT,
+    openaiBaseUrl: env.OPENAI_BASE_URL || undefined,
+    openaiApiPath: env.OPENAI_API_PATH || undefined,
+    geminiApiKey: llmBackend === "gemini" ? required(env.GEMINI_API_KEY, "GEMINI_API_KEY") : "",
+    geminiModel: env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
     resendApiKey: dryRun ? env.RESEND_API_KEY || "" : required(env.RESEND_API_KEY, "RESEND_API_KEY"),
     emailTo: parseEmailList(required(env.EMAIL_TO, "EMAIL_TO")),
     emailFrom: required(env.EMAIL_FROM, "EMAIL_FROM"),

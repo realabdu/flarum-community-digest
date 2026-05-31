@@ -1,0 +1,8 @@
+node_modules
+.git
+.gitignore
+.env
+test
+*.test.js
+README.md
+.env.example
