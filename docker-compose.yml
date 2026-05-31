@@ -1,7 +1,6 @@
 services:
   digest:
     build: .
-    env_file: .env
     restart: "no"
     # Ollama defaults (override .env for your setup):
     # environment:
